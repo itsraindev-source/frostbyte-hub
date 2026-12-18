@@ -10,7 +10,6 @@
 --   X          = hitbox expander
 --   B          = ESP master
 --   G          = skeleton ESP
---   V          = spinbot
 --   N          = fly
 --   M          = fullbright / no fog
 --   Z          = walkspeed
@@ -104,8 +103,6 @@ FB.Config = FB.Config or {
     SkeletonESP   = false,
     ESPMaxDist    = 600,
 
-    Spinbot       = false,
-    SpinMode      = 3,        -- 1=always spin, 2=jitter, 3=knife-only spin
     Fly           = false,
     FlySpeed      = 60,
     WalkSpeed     = false,
@@ -637,36 +634,13 @@ local function doKnifeAlert()
 end
 
 --================================================================--
--- MISC: SPINBOT / FLY / WALKSPEED / FULLBRIGHT
+-- MISC: FLY / WALKSPEED / FULLBRIGHT
 --================================================================--
-local spinAngle = 0
-local lastJitterT = 0
 local flyVel = nil
 
 local function doMisc(dt)
     local myRoot = getRoot(LP.Character)
     local myHum  = getHum(LP.Character)
-
-    -- spinbot: mode 1=const spin, 2=yaw jitter, 3=only while knife is out
-    if FB.Config.Spinbot and myRoot then
-        local mode = FB.Config.SpinMode or 3
-        local active = (mode ~= 3) or isKnifeWeapon()
-        if active then
-            if mode == 2 then
-                -- jitter: small random yaw snaps ~every 90ms, looks like flicking
-                if tick() - lastJitterT > 0.09 then
-                    lastJitterT = tick()
-                    spinAngle = spinAngle + (math.random() - 0.5) * 1.1
-                    local cf = myRoot.CFrame
-                    myRoot.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, spinAngle, 0)
-                end
-            else
-                spinAngle = spinAngle + dt * 14
-                local cf = myRoot.CFrame
-                myRoot.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, spinAngle, 0)
-            end
-        end
-    end
 
     -- fly: hold jump = up, hold ctrl = down (toggle-based velocity)
     if FB.Config.Fly and myRoot then
@@ -708,7 +682,6 @@ local keyMap = {
     [Enum.KeyCode.X] = function() FB.Config.HitboxExpand = not FB.Config.HitboxExpand end,
     [Enum.KeyCode.B] = function() FB.Config.ESP = not FB.Config.ESP end,
     [Enum.KeyCode.G] = function() FB.Config.SkeletonESP = not FB.Config.SkeletonESP end,
-    [Enum.KeyCode.V] = function() FB.Config.Spinbot = not FB.Config.Spinbot end,
     [Enum.KeyCode.N] = function() FB.Config.Fly = not FB.Config.Fly end,
     [Enum.KeyCode.M] = function() FB.Config.Fullbright = not FB.Config.Fullbright end,
     [Enum.KeyCode.Z] = function() FB.Config.WalkSpeed = not FB.Config.WalkSpeed end,
@@ -798,7 +771,6 @@ local function setupLinoria()
     T(c1, "Aimbot", "Aimbot")
     T(c1, "Knife Aim Assist", "KnifeAimAssist")
     T(c1, "Hitbox Expand", "HitboxExpand")
-    T(c1, "Spinbot", "Spinbot")
 
     local c2 = GB(combat, "Backstab")
     T(c2, "Backstab", "Backstab")
@@ -829,7 +801,6 @@ local function setupLinoria()
     S(s2, "Hitbox Scale", 1, 4, 1, "HitboxScale")
     S(s2, "Fly Speed", 10, 200, 0, "FlySpeed")
     S(s2, "Walk Speed", 16, 100, 0, "WalkSpeedVal")
-    S(s2, "Spin Mode (1=spin 2=jitter 3=knife)", 1, 3, 0, "SpinMode")
 
     return lib
 end
@@ -889,4 +860,4 @@ conn = RunService.Heartbeat:Connect(function()
     pcall(doKnifeAlert)
 end)
 
-print("[FrostByte] Hub loaded. Keys: E=aim C=backstab X=hitbox B=ESP G=skeleton V=spin N=fly M=bright Z=speed END=unload")
+print("[FrostByte] Hub loaded. Keys: E=aim C=backstab X=hitbox B=ESP G=skeleton N=fly M=bright Z=speed END=unload")
