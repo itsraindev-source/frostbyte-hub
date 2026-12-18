@@ -85,7 +85,7 @@ FB.Config = FB.Config or {
     AimHumanize   = true,
     Triggerbot    = false,    -- auto-fire when crosshair is on target
     TriggerFOV    = 20,       -- px from crosshair to fire
-    SniperAssist  = true,     -- auto-tune aim when a sniper is equipped
+    SniperAssist  = true,     -- tighter aim while scoped/ADS
 
     Backstab      = false,
     BackstabKey   = "C",
@@ -198,6 +198,12 @@ local function isSniperWeapon()
     return false
 end
 
+local function isAds()
+    if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return true end
+    local fov = Camera.FieldOfView or 70
+    return fov < 55
+end
+
 --================================================================--
 -- ALL-PLAYER WEAPON DETECTION
 --   Rivals viewmodels exist per-player ("Name - Weapon - Skin").
@@ -296,7 +302,7 @@ local function getAimPoint(t)
     if isProjectileWeapon() then
         local dist = (pos - Camera.CFrame.Position).Magnitude
         lead = lead + math.min(dist / 3000, 0.35) -- rough TOF for slow projectiles
-    elseif FB.Config.SniperAssist and isSniperWeapon() then
+    elseif FB.Config.SniperAssist and (isSniperWeapon() or isAds()) then
         lead = lead + 0.025 -- extra latency compensation on sniper
     end
     pos = pos + vel * lead
@@ -380,7 +386,7 @@ local function doAimbot(dt)
 
     -- EMA-smooth target position (less jitter)
     local smooth = FB.Config.AimSmooth
-    local sniper = FB.Config.SniperAssist and isSniperWeapon()
+    local sniper = FB.Config.SniperAssist and (isSniperWeapon() or isAds())
     if sniper then smooth = smooth * 0.45 end
     local posTau = 0.02 + smooth * 0.08
     local posAlpha = 1 - math.exp(-dt / posTau)
