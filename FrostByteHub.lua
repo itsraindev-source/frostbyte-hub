@@ -773,14 +773,14 @@ local function setupRayfield()
     local config  = Window:CreateTab("Settings")
 
     local function T(tab, name, field)
-        tab:AddToggle({
+        tab:CreateToggle({
             Name = name,
             CurrentValue = FB.Config[field],
             Callback = function(v) FB.Config[field] = v; saveConfig() end,
         })
     end
     local function S(tab, name, range, inc, suffix, field, fmt)
-        tab:AddSlider({
+        tab:CreateSlider({
             Name = name, Range = range, Increment = inc, Suffix = suffix,
             CurrentValue = FB.Config[field],
             Callback = function(v) FB.Config[field] = v; saveConfig() end,
