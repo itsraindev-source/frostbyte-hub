@@ -756,21 +756,28 @@ local function setupLinoria()
     local config  = Window:AddTab("Settings")
 
     -- Linoria: Tab -> Groupbox -> AddToggle/AddSlider
-    local function GB(tab, name) return tab:AddLeftGroupbox(name) end
+    local function GB(tab, name)
+        local ok, g = pcall(function() return tab:AddLeftGroupbox(name) end)
+        return ok and g or nil
+    end
 
     local function T(gb, name, field)
-        gb:AddToggle(tostring(field) .. "T", {
-            Text = name,
-            Default = FB.Config[field],
-            Callback = function(v) FB.Config[field] = v; saveConfig() end,
-        })
+        pcall(function()
+            gb:AddToggle(tostring(field) .. "T", {
+                Text = name,
+                Default = FB.Config[field],
+                Callback = function(v) FB.Config[field] = v; saveConfig() end,
+            })
+        end)
     end
     local function S(gb, name, minv, maxv, inc, field)
-        gb:AddSlider(tostring(field) .. "S", {
-            Text = name, Min = minv, Max = maxv,
-            Default = FB.Config[field], Rounding = inc,
-            Callback = function(v) FB.Config[field] = v; saveConfig() end,
-        })
+        pcall(function()
+            gb:AddSlider(tostring(field) .. "S", {
+                Text = name, Min = minv, Max = maxv,
+                Default = FB.Config[field], Rounding = inc,
+                Callback = function(v) FB.Config[field] = v; saveConfig() end,
+            })
+        end)
     end
 
     local c1 = GB(combat, "Aimbot")
@@ -812,10 +819,12 @@ local function setupLinoria()
     return lib
 end
 
+local uiLib = nil
 print("[FrostByte] UI: loading Linoria...")
 local lib = nil
 local okL = pcall(function() lib = setupLinoria() end)
 if okL and lib then
+    uiLib = lib
     uiToggleFn = function() lib:Toggle() end
     print("[FrostByte] UI: Linoria loaded - RightShift toggles")
     setUIVisible(false)
@@ -842,6 +851,7 @@ conn = RunService.Heartbeat:Connect(function()
             end
             if alertText then alertText:Remove() end
         end
+        if uiLib then pcall(function() uiLib:Unload() end) end
         print("[FrostByte] Unloaded")
         return
     end
