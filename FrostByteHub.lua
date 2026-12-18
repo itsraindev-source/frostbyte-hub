@@ -261,7 +261,6 @@ end
 --================================================================--
 -- AIMBOT
 --================================================================--
-local aimTarget = nil
 local screenCenter = nil
 
 local function getAimPoint(t)
@@ -303,58 +302,73 @@ local function humanOffset()
     return a, b
 end
 
-local function doAimbot()
-    if not FB.Config.Aimbot then aimTarget = nil return end
+local aimLock = nil        -- sticky: player table we are currently tracking
+local aimScreenSm = nil    -- EMA-smoothed screen position of the aim point
+
+local function doAimbot(dt)
+    dt = math.min(dt or 0.016, 0.1)
+    if not FB.Config.Aimbot then aimLock = nil aimScreenSm = nil return end
     local keyDown = UIS:IsKeyDown(aimKeyCode)
     if not keyDown and not (FB.Config.KnifeAimAssist and isKnifeWeapon()) then
-        aimTarget = nil return
+        aimLock = nil aimScreenSm = nil return
     end
     screenCenter = screenCenter or Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
 
-    local myPos = getRoot(LP.Character) and getRoot(LP.Character).Position or v3()
-    local best, bestD = nil, FB.Config.AimFOV
+    local myRoot = getRoot(LP.Character)
+    local myPos = myRoot and myRoot.Position or v3()
 
+    -- gather all valid candidates (wallcheck applied)
+    local cands = {}
     for _, t in ipairs(getPlayers()) do
-        if isEnemy(t.player) then
-            local d = (t.pos - myPos).Magnitude
-            if d <= FB.Config.AimRange then
-                local aimPos = getAimPoint(t)
-                if aimPos then
-                    local sp, depth = w2s(aimPos)
-                    if sp then
-                        if FB.Config.AimWallcheck and not wallcheckClear(Camera.CFrame.Position, aimPos) then
-                            -- skip walled targets
-                        else
-                            local md = (sp - screenCenter).Magnitude
-                            if md < bestD then bestD = md best = {t=t, sp=sp, pos=aimPos} end
-                        end
-                    end
+        if isEnemy(t.player) and (t.pos - myPos).Magnitude <= FB.Config.AimRange then
+            local aimPos = getAimPoint(t)
+            if aimPos then
+                local sp, depth = w2s(aimPos)
+                if sp and (not FB.Config.AimWallcheck or wallcheckClear(Camera.CFrame.Position, aimPos)) then
+                    local md = (sp - screenCenter).Magnitude
+                    cands[#cands+1] = {t = t, sp = sp, pos = aimPos, md = md}
                 end
             end
         end
     end
 
-    if not best then aimTarget = nil return end
-    aimTarget = best
+    -- sticky lock: keep current target while it's still on screen within
+    -- 1.5x FOV; otherwise acquire the closest-to-center target inside FOV
+    local best = nil
+    if FB.Config.AimSticky and aimLock then
+        for _, c in ipairs(cands) do
+            if c.t == aimLock and c.md < FB.Config.AimFOV * 1.5 then best = c break end
+        end
+    end
+    if not best then
+        local bd = FB.Config.AimFOV
+        for _, c in ipairs(cands) do
+            if c.md < bd then bd = c.md best = c end
+        end
+    end
+    if not best then aimLock = nil aimScreenSm = nil return end
+    aimLock = best.t
+
+    -- EMA-smooth the screen point: tau grows with AimSmooth so 0=snappy,
+    -- 0.9=heavy glide. dt-normalized so it feels the same at any FPS.
+    local tau = 0.015 + FB.Config.AimSmooth * 0.30
+    local a = 1 - math.exp(-dt / tau)
+    aimScreenSm = aimScreenSm and aimScreenSm:Lerp(best.sp, a) or best.sp
 
     local ha, hb = humanOffset()
-    local tx = best.sp.X + ha
-    local ty = best.sp.Y + hb
-    local dx = tx - screenCenter.X
-    local dy = ty - screenCenter.Y
+    local dx = aimScreenSm.X + ha - screenCenter.X
+    local dy = aimScreenSm.Y + hb - screenCenter.Y
+    local dist = math.sqrt(dx*dx + dy*dy)
 
-    -- exponential smoothing toward target
-    local sm = math.clamp(FB.Config.AimSmooth, 0, 0.95)
-    local factor = 1 - sm
-    if FB.Config.AimSticky and aimTarget and aimTarget.t then
-        -- sticky: damp harder when close
-        local dist = math.sqrt(dx*dx + dy*dy)
-        if dist < 30 then factor = factor * 0.6 end
-    end
+    -- deadzone: don't micro-correct inside ~1.5px
+    if dist < 1.5 then return end
 
-    local mx = dx * factor
-    local my = dy * factor
-    if math.abs(mx) > 0.5 or math.abs(my) > 0.5 then
+    -- cap per-frame mouse delta; smoother settings move slower
+    local maxStep = 6 + (1 - FB.Config.AimSmooth) * 90
+    local scale = dist > maxStep and (maxStep / dist) or 1
+    local mx = dx * scale
+    local my = dy * scale
+    if math.abs(mx) > 0.3 or math.abs(my) > 0.3 then
         if mousemoverel then mousemoverel(mx, my) end
     end
 end
@@ -810,6 +824,9 @@ local function setupLinoria()
 
     local c1 = GB(combat, "Aimbot")
     T(c1, "Aimbot", "Aimbot")
+    T(c1, "Sticky Target", "AimSticky")
+    T(c1, "Wallcheck", "AimWallcheck")
+    T(c1, "Humanize", "AimHumanize")
     T(c1, "Knife Aim Assist", "KnifeAimAssist")
     T(c1, "Hitbox Expand", "HitboxExpand")
 
@@ -893,7 +910,7 @@ conn = RunService.Heartbeat:Connect(function()
         pcall(scanAllWeapons)
     end
 
-    pcall(doAimbot)
+    pcall(doAimbot, dt)
     pcall(doBackstab, dt)
     pcall(doHitboxExpand)
     pcall(doMisc, dt)
