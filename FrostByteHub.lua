@@ -183,7 +183,7 @@ local function getWeaponName()
 end
 
 local KNIFE_WORDS = {"knife","blade","dagger","karambit","kunai","cleaver","melee"}
-local SNIPER_WORDS = {"sniper","bolt","dmr","marksman","longshot","railgun","hunting"}
+local SNIPER_WORDS = {"sniper","bolt","dmr","marksman","longshot","railgun","hunting","scoped","scope"}
 local function weaponIsKnife(w)
     w = (w or ""):lower()
     for _,k in ipairs(KNIFE_WORDS) do if w:find(k,1,true) then return true end end
