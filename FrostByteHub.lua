@@ -200,8 +200,9 @@ end
 
 local function isAds()
     if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return true end
+    if typeof(getgenv) == "function" and getgenv().isScoping == true then return true end
     local fov = Camera.FieldOfView or 70
-    return fov < 55
+    return fov < 65
 end
 
 --================================================================--
