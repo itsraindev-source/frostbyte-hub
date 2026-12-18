@@ -724,11 +724,32 @@ UIS.InputBegan:Connect(onKey)
 --================================================================--
 -- UI SETUP - Rayfield only. RightShift toggles visibility.
 --================================================================--
-local rayfieldGui = nil
+local uiGui = nil
 
 setUIVisible = function(v)
     uiVisible = v
-    if rayfieldGui then pcall(function() rayfieldGui.Enabled = v end) end
+    if uiGui then pcall(function() uiGui.Enabled = v end) end
+end
+
+local function findLibGui()
+    pcall(function()
+        local containers = {}
+        pcall(function() table.insert(containers, gethui and gethui()) end)
+        pcall(function() table.insert(containers, game:GetService("CoreGui")) end)
+        pcall(function() table.insert(containers, LP:FindFirstChild("PlayerGui")) end)
+        for _, c in ipairs(containers) do
+            if c then
+                for _, g in ipairs(c:GetChildren()) do
+                    if g:IsA("ScreenGui") then
+                        local n = g.Name:lower()
+                        if n:find("linoria") or n:find("rayfield") or n:find("kavo") or n:find("obsidian") or n:find("frostbyte") then
+                            uiGui = g
+                        end
+                    end
+                end
+            end
+        end
+    end)
 end
 
 local function setupRayfield()
@@ -794,34 +815,89 @@ local function setupRayfield()
     S(config, "Fly Speed", {10, 200}, 5, "", "FlySpeed")
     S(config, "Walk Speed", {16, 100}, 1, "", "WalkSpeedVal")
 
-    -- find rayfield's ScreenGui so RightShift can hide/show it
-    pcall(function()
-        local containers = {}
-        pcall(function() table.insert(containers, gethui and gethui()) end)
-        pcall(function() table.insert(containers, game:GetService("CoreGui")) end)
-        pcall(function() table.insert(containers, LP:FindFirstChild("PlayerGui")) end)
-        for _, c in ipairs(containers) do
-            if c then
-                for _, g in ipairs(c:GetChildren()) do
-                    if g:IsA("ScreenGui") and g.Name:lower():find("rayfield") then
-                        rayfieldGui = g
-                    end
-                end
-            end
-        end
-    end)
+    findLibGui()
 
     return Window
 end
 
-print("[FrostByte] UI: trying Rayfield...")
+local function setupLinoria()
+    local ok, lib = pcall(function()
+        return loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
+    end)
+    if not ok or type(lib) ~= "table" or not lib.CreateWindow then return nil end
+
+    local Window = lib:CreateWindow({
+        Title = "FrostByte Hub // Rivals",
+        Center = true,
+        AutoShow = false,
+    })
+
+    local combat  = Window:AddTab("Combat")
+    local visuals = Window:AddTab("Visuals")
+    local misc    = Window:AddTab("Misc")
+    local config  = Window:AddTab("Settings")
+
+    local function T(tab, name, field)
+        tab:AddToggle(tostring(field) .. "T", {
+            Text = name,
+            Default = FB.Config[field],
+            Callback = function(v) FB.Config[field] = v; saveConfig() end,
+        })
+    end
+    local function S(tab, name, minv, maxv, inc, field)
+        tab:AddSlider(tostring(field) .. "S", {
+            Text = name, Min = minv, Max = maxv,
+            Default = FB.Config[field], Rounding = inc,
+            Callback = function(v) FB.Config[field] = v; saveConfig() end,
+        })
+    end
+
+    T(combat, "Aimbot", "Aimbot")
+    T(combat, "Knife Aim Assist", "KnifeAimAssist")
+    T(combat, "Backstab", "Backstab")
+    T(combat, "Auto Knife (M1)", "AutoKnife")
+    T(combat, "Auto Heavy (M2)", "BackstabAuto")
+    T(combat, "Smooth Glide", "BackstabSmooth")
+    T(combat, "Orbit Mode", "BackstabOrbit")
+    T(combat, "Blink Return", "BackstabBlink")
+    T(combat, "Hitbox Expand", "HitboxExpand")
+    T(combat, "Spinbot", "Spinbot")
+
+    T(visuals, "ESP", "ESP")
+    T(visuals, "Skeleton", "SkeletonESP")
+    T(visuals, "Knife Tags", "KnifeESP")
+    T(visuals, "Knife Alert", "KnifeAlert")
+    T(visuals, "Fullbright", "Fullbright")
+
+    T(misc, "Fly", "Fly")
+    T(misc, "Walkspeed", "WalkSpeed")
+
+    S(config, "Aim FOV", 50, 500, 0, "AimFOV")
+    S(config, "Aim Smooth", 0, 0.9, 2, "AimSmooth")
+    S(config, "Aim Predict", 0, 0.3, 2, "AimPredict")
+    S(config, "Backstab Reach", 4, 30, 0, "BackstabReach")
+    S(config, "Hitbox Scale", 1, 4, 1, "HitboxScale")
+    S(config, "Fly Speed", 10, 200, 0, "FlySpeed")
+    S(config, "Walk Speed", 16, 100, 0, "WalkSpeedVal")
+
+    findLibGui()
+
+    return Window
+end
+
+print("[FrostByte] UI: trying Linoria...")
 local win = nil
-local okRF = pcall(function() win = setupRayfield() end)
-if okRF and win then
-    print("[FrostByte] UI: Rayfield loaded - press RightShift")
+local okL = pcall(function() win = setupLinoria() end)
+if not (okL and win) then
+    print("[FrostByte] UI: Linoria failed - trying Rayfield...")
+    win = nil
+    pcall(function() win = setupRayfield() end)
+end
+if win then
+    print("[FrostByte] UI: loaded - press RightShift")
     setUIVisible(false)
 else
-    print("[FrostByte] UI: Rayfield FAILED - no UI this session")
+    print("[FrostByte] UI: ALL LIBS FAILED - keybinds still work")
 end
 
 --================================================================--
