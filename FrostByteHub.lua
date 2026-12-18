@@ -702,8 +702,15 @@ local keyMap = {
     [Enum.KeyCode.K] = function() FB.Config.KnifeAlert = not FB.Config.KnifeAlert end,
 }
 
+local uiVisible = false
+local setUIVisible = function() end
+
 local function onKey(input, gp)
     if gp then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        setUIVisible(not uiVisible)
+        return
+    end
     if input.KeyCode == unloadKeyCode then
         FB.Unload = true
         return
@@ -949,9 +956,108 @@ local function buildUI()
     addSlider("Hitbox Scale", 1, 4, function(v) if v then FB.Config.HitboxScale = v; return FB.Config.HitboxScale end return FB.Config.HitboxScale end, function(v) return string.format("%.1f", v) end)
     addSlider("Fly Speed", 10, 200, function(v) if v then FB.Config.FlySpeed = v; return FB.Config.FlySpeed end return FB.Config.FlySpeed end)
     addSlider("Walk Speed", 16, 100, function(v) if v then FB.Config.WalkSpeedVal = v; return FB.Config.WalkSpeedVal end return FB.Config.WalkSpeedVal end)
+
+    return gui
 end
 
-pcall(buildUI)
+--================================================================--
+-- UI SETUP - Rayfield if available, custom GUI fallback.
+-- RightShift toggles visibility.
+--================================================================--
+local rayfieldGui = nil
+local customGui = nil
+
+setUIVisible = function(v)
+    uiVisible = v
+    if rayfieldGui then pcall(function() rayfieldGui.Enabled = v end) end
+    if customGui then pcall(function() customGui.Enabled = v end) end
+end
+
+local function setupRayfield()
+    local ok, rf = pcall(function()
+        return loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+    end)
+    if not ok or type(rf) ~= "table" or not rf.CreateWindow then return nil end
+
+    local Window = rf:CreateWindow({
+        Name = "FrostByte Hub",
+        LoadingTitle = "FrostByte",
+        Subtitle = "Rivals",
+        TabWidth = 180,
+        Center = true,
+        DisableBuildWarnings = true,
+    })
+
+    local combat  = Window:CreateTab("Combat")
+    local visuals = Window:CreateTab("Visuals")
+    local misc    = Window:CreateTab("Misc")
+    local config  = Window:CreateTab("Settings")
+
+    local function T(tab, name, field)
+        tab:AddToggle({
+            Name = name,
+            CurrentValue = FB.Config[field],
+            Callback = function(v) FB.Config[field] = v; saveConfig() end,
+        })
+    end
+    local function S(tab, name, range, inc, suffix, field, fmt)
+        tab:AddSlider({
+            Name = name, Range = range, Increment = inc, Suffix = suffix,
+            CurrentValue = FB.Config[field],
+            Callback = function(v) FB.Config[field] = v; saveConfig() end,
+        })
+    end
+
+    T(combat, "Aimbot", "Aimbot")
+    T(combat, "Knife Aim Assist", "KnifeAimAssist")
+    T(combat, "Backstab", "Backstab")
+    T(combat, "Auto Knife (M1)", "AutoKnife")
+    T(combat, "Auto Heavy (M2)", "BackstabAuto")
+    T(combat, "Smooth Glide", "BackstabSmooth")
+    T(combat, "Orbit Mode", "BackstabOrbit")
+    T(combat, "Blink Return", "BackstabBlink")
+    T(combat, "Hitbox Expand", "HitboxExpand")
+    T(combat, "Spinbot", "Spinbot")
+
+    T(visuals, "ESP", "ESP")
+    T(visuals, "Skeleton", "SkeletonESP")
+    T(visuals, "Knife Tags", "KnifeESP")
+    T(visuals, "Knife Alert", "KnifeAlert")
+    T(visuals, "Fullbright", "Fullbright")
+
+    T(misc, "Fly", "Fly")
+    T(misc, "Walkspeed", "WalkSpeed")
+
+    S(config, "Aim FOV", {50, 500}, 5, "", "AimFOV")
+    S(config, "Aim Smooth", {0, 0.9}, 0.01, "", "AimSmooth")
+    S(config, "Aim Predict", {0, 0.3}, 0.01, "s", "AimPredict")
+    S(config, "Backstab Reach", {4, 30}, 1, "st", "BackstabReach")
+    S(config, "Hitbox Scale", {1, 4}, 0.1, "x", "HitboxScale")
+    S(config, "Fly Speed", {10, 200}, 5, "", "FlySpeed")
+    S(config, "Walk Speed", {16, 100}, 1, "", "WalkSpeedVal")
+
+    -- find rayfield's ScreenGui so RightShift can hide/show it
+    pcall(function()
+        local hui = (gethui and gethui()) or game:GetService("CoreGui")
+        for _, g in ipairs(hui:GetChildren()) do
+            if g:IsA("ScreenGui") and g.Name:lower():find("rayfield") then
+                rayfieldGui = g
+            end
+        end
+    end)
+
+    return Window
+end
+
+pcall(function()
+    local win = setupRayfield()
+    if win then
+        setUIVisible(false)
+    else
+        customGui = buildUI()
+        if customGui then customGui.Enabled = false end
+    end
+end)
 
 --================================================================--
 -- MAIN LOOP
