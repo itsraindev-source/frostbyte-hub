@@ -40,6 +40,7 @@ local Camera = Workspace.CurrentCamera
 -- UTILS
 --================================================================--
 local function safe(fn, ...) local ok, r = pcall(fn, ...); return ok and r or nil end
+local function v2(x,y) return Vector2.new(x,y) end
 local function v3(x,y,z) return Vector3.new(x,y,z) end
 
 local function keycode(name, fallback)
@@ -315,14 +316,16 @@ end
 
 local aimLock = nil        -- sticky: player table we are currently tracking
 local aimScreenSm = nil    -- EMA-smoothed screen position of the aim point
+local aimMotionSm = nil    -- smoothed crosshair velocity for critically damped motion
+local aimActivation = 0    -- ease aim movement in/out instead of starting at full speed
 local triggerBusy = false
 
 local function doAimbot(dt)
-    dt = math.min(dt or 0.016, 0.1)
-    if not FB.Config.Aimbot then aimLock = nil aimScreenSm = nil return end
+    dt = math.clamp(dt or 0.016, 0.001, 0.05)
+    if not FB.Config.Aimbot then aimLock = nil aimScreenSm = nil aimMotionSm = nil aimActivation = 0 return end
     local keyDown = UIS:IsKeyDown(aimKeyCode)
     if not keyDown and not (FB.Config.KnifeAimAssist and isKnifeWeapon()) then
-        aimLock = nil aimScreenSm = nil return
+        aimLock = nil aimScreenSm = nil aimMotionSm = nil aimActivation = 0 return
     end
     screenCenter = screenCenter or Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
 
@@ -358,37 +361,66 @@ local function doAimbot(dt)
             if c.md < bd then bd = c.md best = c end
         end
     end
-    if not best then aimLock = nil aimScreenSm = nil return end
-    aimLock = best.t
+    if not best then aimLock = nil aimScreenSm = nil aimMotionSm = nil aimActivation = 0 return end
 
-    -- EMA-smooth the screen point: tau grows with AimSmooth so 0=snappy,
-    -- 0.9=heavy glide. dt-normalized so it feels the same at any FPS.
-    -- Snipers get tighter smoothing + extra latency lead automatically.
+    local aimTargetKey = best.t.player and best.t.player.UserId or best.t.pos
+    if aimLock ~= aimTargetKey then
+        aimMotionSm = nil
+        aimScreenSm = best.sp
+        aimActivation = 0
+    end
+    aimLock = aimTargetKey
+
+    -- EMA-smooth target position (less jitter)
     local smooth = FB.Config.AimSmooth
     local sniper = FB.Config.SniperAssist and isSniperWeapon()
     if sniper then smooth = smooth * 0.45 end
-    local tau = 0.015 + smooth * 0.30
-    local a = 1 - math.exp(-dt / tau)
-    aimScreenSm = aimScreenSm and aimScreenSm:Lerp(best.sp, a) or best.sp
+    local posTau = 0.02 + smooth * 0.08
+    local posAlpha = 1 - math.exp(-dt / posTau)
+    aimScreenSm = aimScreenSm and aimScreenSm:Lerp(best.sp, posAlpha) or best.sp
 
     local ha, hb = humanOffset()
     local dx = aimScreenSm.X + ha - screenCenter.X
     local dy = aimScreenSm.Y + hb - screenCenter.Y
     local dist = math.sqrt(dx*dx + dy*dy)
 
-    -- deadzone: don't micro-correct inside ~1.5px
-    if dist < 1.5 then return end
+    -- deadzone
+    if dist < 1.0 then
+        aimMotionSm = v2(0, 0)
+        return
+    end
 
-    -- cap per-frame mouse delta; smoother settings move slower
-    local maxStep = 6 + (1 - FB.Config.AimSmooth) * 90
-    local scale = dist > maxStep and (maxStep / dist) or 1
-    local mx = dx * scale
-    local my = dy * scale
-    if math.abs(mx) > 0.3 or math.abs(my) > 0.3 then
+    local omega = 8 + (1 - smooth) * 22
+    if sniper then omega = omega * 1.6 end
+    local vx = aimMotionSm and aimMotionSm.X or 0
+    local vy = aimMotionSm and aimMotionSm.Y or 0
+    local velDecay = math.exp(-dt * omega * 0.5)
+    local desiredSpeed = math.min(dist * omega, 500)
+    local desiredVx = (dx / dist) * desiredSpeed
+    local desiredVy = (dy / dist) * desiredSpeed
+    
+    vx = vx * velDecay + desiredVx * (1 - velDecay)
+    vy = vy * velDecay + desiredVy * (1 - velDecay)
+    aimMotionSm = v2(vx, vy)
+
+    aimActivation = math.min(1, aimActivation + dt * 12)
+    local actScale = aimActivation * aimActivation * (3 - 2 * aimActivation)
+
+    -- per-frame delta with cap
+    local mx = vx * dt * actScale
+    local my = vy * dt * actScale
+    local stepLen = math.sqrt(mx*mx + my*my)
+    local maxStep = math.floor(3 + (1 - smooth) * 4)
+    if stepLen > maxStep then
+        mx = mx * (maxStep / stepLen)
+        my = my * (maxStep / stepLen)
+    end
+
+    if math.abs(mx) > 0.2 or math.abs(my) > 0.2 then
         if mousemoverel then mousemoverel(mx, my) end
     end
 
-    -- TRIGGERBOT: fire when the (smoothed) crosshair is on target
+    -- TRIGGERBOT
     if FB.Config.Triggerbot and mouse1press and dist < FB.Config.TriggerFOV and not triggerBusy then
         triggerBusy = true
         task.spawn(function()
@@ -414,7 +446,7 @@ local function finiteV(v)
 end
 
 local function doBackstab(dt)
-    dt = math.min(dt or 0.016, 0.1)
+    dt = math.clamp(dt or 0.016, 0.001, 0.05)
     local myRoot = getRoot(LP.Character)
     if not myRoot then return end
 
