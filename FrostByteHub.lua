@@ -725,100 +725,18 @@ UIS.InputBegan:Connect(onKey)
 -- UI SETUP - Rayfield only. RightShift toggles visibility.
 --================================================================--
 local uiGui = nil
+local uiToggleFn = nil
+local uiLibState = false
 
 setUIVisible = function(v)
     uiVisible = v
     if uiGui then pcall(function() uiGui.Enabled = v end) end
-end
-
-local function findLibGui()
-    pcall(function()
-        local containers = {}
-        pcall(function() table.insert(containers, gethui and gethui()) end)
-        pcall(function() table.insert(containers, game:GetService("CoreGui")) end)
-        pcall(function() table.insert(containers, LP:FindFirstChild("PlayerGui")) end)
-        for _, c in ipairs(containers) do
-            if c then
-                for _, g in ipairs(c:GetChildren()) do
-                    if g:IsA("ScreenGui") then
-                        local n = g.Name:lower()
-                        if n:find("linoria") or n:find("rayfield") or n:find("kavo") or n:find("obsidian") or n:find("frostbyte") then
-                            uiGui = g
-                        end
-                    end
-                end
-            end
-        end
-    end)
-end
-
-local function setupRayfield()
-    local ok, rf = pcall(function()
-        return loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
-    end)
-    if not ok or type(rf) ~= "table" or not rf.CreateWindow then return nil end
-
-    local Window = rf:CreateWindow({
-        Name = "FrostByte Hub",
-        LoadingTitle = "FrostByte",
-        Subtitle = "Rivals",
-        TabWidth = 180,
-        Center = true,
-        DisableBuildWarnings = true,
-    })
-
-    local combat  = Window:CreateTab("Combat")
-    local visuals = Window:CreateTab("Visuals")
-    local misc    = Window:CreateTab("Misc")
-    local config  = Window:CreateTab("Settings")
-
-    local function T(tab, name, field)
-        tab:CreateToggle({
-            Name = name,
-            CurrentValue = FB.Config[field],
-            Callback = function(v) FB.Config[field] = v; saveConfig() end,
-        })
+    if uiToggleFn and uiLibState ~= v then
+        uiLibState = v
+        pcall(uiToggleFn)
     end
-    local function S(tab, name, range, inc, suffix, field, fmt)
-        tab:CreateSlider({
-            Name = name, Range = range, Increment = inc, Suffix = suffix,
-            CurrentValue = FB.Config[field],
-            Callback = function(v) FB.Config[field] = v; saveConfig() end,
-        })
-    end
-
-    T(combat, "Aimbot", "Aimbot")
-    T(combat, "Knife Aim Assist", "KnifeAimAssist")
-    T(combat, "Backstab", "Backstab")
-    T(combat, "Auto Knife (M1)", "AutoKnife")
-    T(combat, "Auto Heavy (M2)", "BackstabAuto")
-    T(combat, "Smooth Glide", "BackstabSmooth")
-    T(combat, "Orbit Mode", "BackstabOrbit")
-    T(combat, "Blink Return", "BackstabBlink")
-    T(combat, "Hitbox Expand", "HitboxExpand")
-    T(combat, "Spinbot", "Spinbot")
-
-    T(visuals, "ESP", "ESP")
-    T(visuals, "Skeleton", "SkeletonESP")
-    T(visuals, "Knife Tags", "KnifeESP")
-    T(visuals, "Knife Alert", "KnifeAlert")
-    T(visuals, "Fullbright", "Fullbright")
-
-    T(misc, "Fly", "Fly")
-    T(misc, "Walkspeed", "WalkSpeed")
-
-    S(config, "Aim FOV", {50, 500}, 5, "", "AimFOV")
-    S(config, "Aim Smooth", {0, 0.9}, 0.01, "", "AimSmooth")
-    S(config, "Aim Predict", {0, 0.3}, 0.01, "s", "AimPredict")
-    S(config, "Backstab Reach", {4, 30}, 1, "st", "BackstabReach")
-    S(config, "Hitbox Scale", {1, 4}, 0.1, "x", "HitboxScale")
-    S(config, "Fly Speed", {10, 200}, 5, "", "FlySpeed")
-    S(config, "Walk Speed", {16, 100}, 1, "", "WalkSpeedVal")
-
-    findLibGui()
-
-    return Window
 end
+
 
 local function setupLinoria()
     local ok, lib = pcall(function()
@@ -837,67 +755,72 @@ local function setupLinoria()
     local misc    = Window:AddTab("Misc")
     local config  = Window:AddTab("Settings")
 
-    local function T(tab, name, field)
-        tab:AddToggle(tostring(field) .. "T", {
+    -- Linoria: Tab -> Groupbox -> AddToggle/AddSlider
+    local function GB(tab, name) return tab:AddLeftGroupbox(name) end
+
+    local function T(gb, name, field)
+        gb:AddToggle(tostring(field) .. "T", {
             Text = name,
             Default = FB.Config[field],
             Callback = function(v) FB.Config[field] = v; saveConfig() end,
         })
     end
-    local function S(tab, name, minv, maxv, inc, field)
-        tab:AddSlider(tostring(field) .. "S", {
+    local function S(gb, name, minv, maxv, inc, field)
+        gb:AddSlider(tostring(field) .. "S", {
             Text = name, Min = minv, Max = maxv,
             Default = FB.Config[field], Rounding = inc,
             Callback = function(v) FB.Config[field] = v; saveConfig() end,
         })
     end
 
-    T(combat, "Aimbot", "Aimbot")
-    T(combat, "Knife Aim Assist", "KnifeAimAssist")
-    T(combat, "Backstab", "Backstab")
-    T(combat, "Auto Knife (M1)", "AutoKnife")
-    T(combat, "Auto Heavy (M2)", "BackstabAuto")
-    T(combat, "Smooth Glide", "BackstabSmooth")
-    T(combat, "Orbit Mode", "BackstabOrbit")
-    T(combat, "Blink Return", "BackstabBlink")
-    T(combat, "Hitbox Expand", "HitboxExpand")
-    T(combat, "Spinbot", "Spinbot")
+    local c1 = GB(combat, "Aimbot")
+    T(c1, "Aimbot", "Aimbot")
+    T(c1, "Knife Aim Assist", "KnifeAimAssist")
+    T(c1, "Hitbox Expand", "HitboxExpand")
+    T(c1, "Spinbot", "Spinbot")
 
-    T(visuals, "ESP", "ESP")
-    T(visuals, "Skeleton", "SkeletonESP")
-    T(visuals, "Knife Tags", "KnifeESP")
-    T(visuals, "Knife Alert", "KnifeAlert")
-    T(visuals, "Fullbright", "Fullbright")
+    local c2 = GB(combat, "Backstab")
+    T(c2, "Backstab", "Backstab")
+    T(c2, "Auto Knife (M1)", "AutoKnife")
+    T(c2, "Auto Heavy (M2)", "BackstabAuto")
+    T(c2, "Smooth Glide", "BackstabSmooth")
+    T(c2, "Orbit Mode", "BackstabOrbit")
+    T(c2, "Blink Return", "BackstabBlink")
 
-    T(misc, "Fly", "Fly")
-    T(misc, "Walkspeed", "WalkSpeed")
+    local v1 = GB(visuals, "ESP")
+    T(v1, "ESP", "ESP")
+    T(v1, "Skeleton", "SkeletonESP")
+    T(v1, "Knife Tags", "KnifeESP")
+    T(v1, "Knife Alert", "KnifeAlert")
+    T(v1, "Fullbright", "Fullbright")
 
-    S(config, "Aim FOV", 50, 500, 0, "AimFOV")
-    S(config, "Aim Smooth", 0, 0.9, 2, "AimSmooth")
-    S(config, "Aim Predict", 0, 0.3, 2, "AimPredict")
-    S(config, "Backstab Reach", 4, 30, 0, "BackstabReach")
-    S(config, "Hitbox Scale", 1, 4, 1, "HitboxScale")
-    S(config, "Fly Speed", 10, 200, 0, "FlySpeed")
-    S(config, "Walk Speed", 16, 100, 0, "WalkSpeedVal")
+    local m1 = GB(misc, "Movement")
+    T(m1, "Fly", "Fly")
+    T(m1, "Walkspeed", "WalkSpeed")
 
-    findLibGui()
+    local s1 = GB(config, "Aim Settings")
+    S(s1, "Aim FOV", 50, 500, 0, "AimFOV")
+    S(s1, "Aim Smooth", 0, 0.9, 2, "AimSmooth")
+    S(s1, "Aim Predict", 0, 0.3, 2, "AimPredict")
 
-    return Window
+    local s2 = GB(config, "Knife & Misc")
+    S(s2, "Backstab Reach", 4, 30, 0, "BackstabReach")
+    S(s2, "Hitbox Scale", 1, 4, 1, "HitboxScale")
+    S(s2, "Fly Speed", 10, 200, 0, "FlySpeed")
+    S(s2, "Walk Speed", 16, 100, 0, "WalkSpeedVal")
+
+    return lib
 end
 
-print("[FrostByte] UI: trying Linoria...")
-local win = nil
-local okL = pcall(function() win = setupLinoria() end)
-if not (okL and win) then
-    print("[FrostByte] UI: Linoria failed - trying Rayfield...")
-    win = nil
-    pcall(function() win = setupRayfield() end)
-end
-if win then
-    print("[FrostByte] UI: loaded - press RightShift")
+print("[FrostByte] UI: loading Linoria...")
+local lib = nil
+local okL = pcall(function() lib = setupLinoria() end)
+if okL and lib then
+    uiToggleFn = function() lib:Toggle() end
+    print("[FrostByte] UI: Linoria loaded - RightShift toggles")
     setUIVisible(false)
 else
-    print("[FrostByte] UI: ALL LIBS FAILED - keybinds still work")
+    print("[FrostByte] UI: Linoria FAILED - keybinds still work")
 end
 
 --================================================================--
