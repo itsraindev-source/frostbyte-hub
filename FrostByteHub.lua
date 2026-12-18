@@ -87,9 +87,9 @@ FB.Config = FB.Config or {
     BackstabKey   = "C",
     BackstabReach = 14,       -- studs - how far it reaches to get behind
     BackstabAuto  = true,     -- auto heavy (M2) attack
-    BackstabOrbit = false,    -- circle behind instead of snap
+    BackstabOrbit = false,    -- circle behind instead of gliding in
     BackstabBlink= false,     -- return to origin after the stab
-    BackstabSmooth= false,    -- glide into position instead of snapping
+    BackstabSpeed= 45,        -- studs/sec glide speed - legit-looking approach
 
     AutoKnife     = false,    -- auto light attack (M1) in melee range
     KnifeAimAssist= false,    -- aimbot engages automatically with knife out
@@ -369,7 +369,8 @@ local stabReturnPos = nil   -- blink-back: where to return after the stab
 local lastLightSwing = 0
 local stabBusy = false
 
-local function doBackstab()
+local function doBackstab(dt)
+    dt = dt or 0.016
     if stabBusy then return end
     local myRoot = getRoot(LP.Character)
     if not myRoot then return end
@@ -422,28 +423,35 @@ local function doBackstab()
     local behindPos = targetPos - look * 1.5
     behindPos = Vector3.new(behindPos.X, best.pos.Y, behindPos.Z)
 
+    -- LEGIT MODE: glide toward the spot at human speed, facing the enemy
+    -- like a normal player pushing in. Only settle + attack once arrived.
     if FB.Config.BackstabOrbit then
-        -- slow orbit keeps it looking less like a teleport
         local ang = (tick() * 2) % (math.pi * 2)
         local off = Vector3.new(math.cos(ang), 0, math.sin(ang)) * 1.2
         behindPos = best.pos - look * 1.5 + off
     end
 
+    local cur = myRoot.CFrame.Position
     local idealCF = CFrame.new(behindPos, behindPos + look)
 
-    if FB.Config.BackstabSmooth then
-        -- glide into position; only attack once basically there
-        local cur = myRoot.CFrame.Position
-        if (cur - behindPos).Magnitude > 0.4 then
-            myRoot.CFrame = CFrame.new(cur:Lerp(behindPos, 0.45), behindPos + look)
-            myRoot.AssemblyLinearVelocity = v3(0,0,0)
-            return
-        end
-        myRoot.CFrame = idealCF
-    else
-        myRoot.CFrame = idealCF
+    local dist = (behindPos - cur).Magnitude
+    if dist > 0.3 then
+        local step = math.min(dist, (FB.Config.BackstabSpeed or 45) * dt)
+        local np = cur + (behindPos - cur).Unit * step
+        -- face the enemy horizontally - identical to victim-facing once arrived
+        local faceTarget = Vector3.new(best.pos.X, np.Y, best.pos.Z)
+        myRoot.CFrame = CFrame.lookAt(np, faceTarget)
+        myRoot.AssemblyLinearVelocity = v3(0,0,0)
+        return
     end
+
+    -- arrived: deadband so we don't spam CFrame writes every frame
+    if dist > 0.05 then myRoot.CFrame = idealCF end
     myRoot.AssemblyLinearVelocity = v3(0,0,0)
+
+    -- verify the server-side behind check would pass before swinging
+    local toUs = myRoot.Position - best.pos
+    if toUs.Magnitude < 0.1 or toUs.Unit:Dot(look) > -0.35 then return end
 
     -- auto attack: heavy (M2) is the backstab, 150 dmg instakill
     if FB.Config.BackstabAuto and bestD < 7.5 then
@@ -795,7 +803,6 @@ local function setupLinoria()
     T(c2, "Backstab", "Backstab")
     T(c2, "Auto Knife (M1)", "AutoKnife")
     T(c2, "Auto Heavy (M2)", "BackstabAuto")
-    T(c2, "Smooth Glide", "BackstabSmooth")
     T(c2, "Orbit Mode", "BackstabOrbit")
     T(c2, "Blink Return", "BackstabBlink")
 
@@ -817,6 +824,7 @@ local function setupLinoria()
 
     local s2 = GB(config, "Knife & Misc")
     S(s2, "Backstab Reach", 4, 30, 0, "BackstabReach")
+    S(s2, "Backstab Speed", 10, 120, 0, "BackstabSpeed")
     S(s2, "Hitbox Scale", 1, 4, 1, "HitboxScale")
     S(s2, "Fly Speed", 10, 200, 0, "FlySpeed")
     S(s2, "Walk Speed", 16, 100, 0, "WalkSpeedVal")
@@ -872,7 +880,7 @@ conn = RunService.Heartbeat:Connect(function()
     end
 
     pcall(doAimbot)
-    pcall(doBackstab)
+    pcall(doBackstab, dt)
     pcall(doHitboxExpand)
     pcall(doMisc, dt)
     pcall(drawESP)
