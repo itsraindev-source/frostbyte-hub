@@ -773,6 +773,23 @@ local function buildUI()
     close.Parent = main
     close.MouseButton1Click:Connect(function() gui:Destroy() end)
 
+    -- drag the window by its title bar
+    local dragging, dragStart, startPos = false, nil, nil
+    title.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true; dragStart = i.Position; startPos = main.Position
+        end
+    end)
+    title.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement and dragStart and startPos then
+            local d = i.Position - dragStart
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+
     local scroll = Instance.new("ScrollingFrame")
     scroll.Size = UDim2.new(1, -12, 1, -44)
     scroll.Position = UDim2.new(0, 6, 0, 40)
@@ -948,6 +965,7 @@ local function buildUI()
         addToggle(t[1], setter)
         uiRows[#uiRows].get = getter
     end
+    refresh() -- repaint all states now that getters are correct
 
     section("SLIDERS")
     addSlider("Aim FOV", 50, 500, function(v) if v then FB.Config.AimFOV = v; return FB.Config.AimFOV end return FB.Config.AimFOV end)
@@ -1039,10 +1057,17 @@ local function setupRayfield()
 
     -- find rayfield's ScreenGui so RightShift can hide/show it
     pcall(function()
-        local hui = (gethui and gethui()) or game:GetService("CoreGui")
-        for _, g in ipairs(hui:GetChildren()) do
-            if g:IsA("ScreenGui") and g.Name:lower():find("rayfield") then
-                rayfieldGui = g
+        local containers = {}
+        pcall(function() table.insert(containers, gethui and gethui()) end)
+        pcall(function() table.insert(containers, game:GetService("CoreGui")) end)
+        pcall(function() table.insert(containers, LP:FindFirstChild("PlayerGui")) end)
+        for _, c in ipairs(containers) do
+            if c then
+                for _, g in ipairs(c:GetChildren()) do
+                    if g:IsA("ScreenGui") and g.Name:lower():find("rayfield") then
+                        rayfieldGui = g
+                    end
+                end
             end
         end
     end)
@@ -1087,6 +1112,7 @@ conn = RunService.Heartbeat:Connect(function()
             end
             if alertText then alertText:Remove() end
         end
+        if customGui then pcall(function() customGui:Destroy() end) end
         print("[FrostByte] Unloaded")
         return
     end
