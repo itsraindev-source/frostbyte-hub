@@ -105,6 +105,7 @@ FB.Config = FB.Config or {
     ESPMaxDist    = 600,
 
     Spinbot       = false,
+    SpinMode      = 3,        -- 1=always spin, 2=jitter, 3=knife-only spin
     Fly           = false,
     FlySpeed      = 60,
     WalkSpeed     = false,
@@ -639,19 +640,32 @@ end
 -- MISC: SPINBOT / FLY / WALKSPEED / FULLBRIGHT
 --================================================================--
 local spinAngle = 0
+local lastJitterT = 0
 local flyVel = nil
 
 local function doMisc(dt)
     local myRoot = getRoot(LP.Character)
     local myHum  = getHum(LP.Character)
 
-    -- spinbot: rotate HRP yaw continuously
+    -- spinbot: mode 1=const spin, 2=yaw jitter, 3=only while knife is out
     if FB.Config.Spinbot and myRoot then
-        spinAngle = spinAngle + dt * 14
-        local c, s = math.cos(spinAngle), math.sin(spinAngle)
-        local cf = myRoot.CFrame
-        -- yaw-only rotation preserving position
-        myRoot.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, spinAngle, 0)
+        local mode = FB.Config.SpinMode or 3
+        local active = (mode ~= 3) or isKnifeWeapon()
+        if active then
+            if mode == 2 then
+                -- jitter: small random yaw snaps ~every 90ms, looks like flicking
+                if tick() - lastJitterT > 0.09 then
+                    lastJitterT = tick()
+                    spinAngle = spinAngle + (math.random() - 0.5) * 1.1
+                    local cf = myRoot.CFrame
+                    myRoot.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, spinAngle, 0)
+                end
+            else
+                spinAngle = spinAngle + dt * 14
+                local cf = myRoot.CFrame
+                myRoot.CFrame = CFrame.new(cf.Position) * CFrame.Angles(0, spinAngle, 0)
+            end
+        end
     end
 
     -- fly: hold jump = up, hold ctrl = down (toggle-based velocity)
@@ -815,6 +829,7 @@ local function setupLinoria()
     S(s2, "Hitbox Scale", 1, 4, 1, "HitboxScale")
     S(s2, "Fly Speed", 10, 200, 0, "FlySpeed")
     S(s2, "Walk Speed", 16, 100, 0, "WalkSpeedVal")
+    S(s2, "Spin Mode (1=spin 2=jitter 3=knife)", 1, 3, 0, "SpinMode")
 
     return lib
 end
