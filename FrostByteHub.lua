@@ -139,7 +139,21 @@ local unloadKeyCode = keycode(FB.Config.UnloadKey, Enum.KeyCode.End)
 --   Workspace.ViewModels.FirstPerson children: "Player - Weapon - Skin"
 --================================================================--
 local function getWeaponName()
+    -- Method A (real scripts): FighterController.LocalFighter.EquippedItem
     local ok, name = pcall(function()
+        local ps = LP:FindFirstChild("PlayerScripts")
+        local ctrl = ps and ps:FindFirstChild("Controllers")
+        local fc = ctrl and ctrl:FindFirstChild("FighterController")
+        if fc then
+            local ok2, fcMod = pcall(require, fc)
+            local it = ok2 and fcMod and fcMod.LocalFighter and fcMod.LocalFighter.EquippedItem
+            if it and it.Name and it.Name ~= "" then return it.Name end
+        end
+        return ""
+    end)
+    if ok and name and name ~= "" then return name end
+    -- Method B: viewmodel path fallback
+    local ok2, name2 = pcall(function()
         local vm = Workspace:FindFirstChild("ViewModels")
         local fp = vm and vm:FindFirstChild("FirstPerson")
         if not fp then return "" end
@@ -154,7 +168,7 @@ local function getWeaponName()
         end
         return ""
     end)
-    return ok and name or ""
+    return ok2 and name2 or ""
 end
 
 local KNIFE_WORDS = {"knife","blade","dagger","karambit","kunai","cleaver","melee"}
@@ -220,6 +234,7 @@ local function getPlayers()
                     hitH  = char:FindFirstChild("HitboxHead") or char:FindFirstChild("HitboxHeadSmall") or char:FindFirstChild("PhysicalHitboxHead"),
                     hitB  = char:FindFirstChild("HitboxBody") or char:FindFirstChild("HitboxBodySmall"),
                     pos   = root.Position,
+                    vel   = root.AssemblyLinearVelocity or v3(0,0,0),
                 }
             end
         end
@@ -398,15 +413,19 @@ local function doBackstab()
     if not stabKeyDown then return end
     local prePos = myRoot.CFrame.Position -- blink origin BEFORE we move
 
-    -- stand behind them: opposite their LookVector, same facing direction
+    -- stand behind them: opposite their LookVector, same facing direction.
+    -- lead moving targets (real scripts use ~0.12s * 0.6 velocity prediction)
     local look = best.root.CFrame.LookVector
-    local behindPos = best.pos - look * 1.5
+    local hv = best.vel or v3(0,0,0)
+    local pred = Vector3.new(hv.X, 0, hv.Z) * 0.072
+    local targetPos = best.pos + pred
+    local behindPos = targetPos - look * 1.5
     behindPos = Vector3.new(behindPos.X, best.pos.Y, behindPos.Z)
 
     if FB.Config.BackstabOrbit then
         -- slow orbit keeps it looking less like a teleport
         local ang = (tick() * 2) % (math.pi * 2)
-        local off = Vector3.new(math.cos(ang), 0, math.sin(ang)) * 2.0
+        local off = Vector3.new(math.cos(ang), 0, math.sin(ang)) * 1.2
         behindPos = best.pos - look * 1.5 + off
     end
 
