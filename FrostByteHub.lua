@@ -82,6 +82,9 @@ FB.Config = FB.Config or {
     AimWallcheck  = true,
     AimSticky     = false,
     AimHumanize   = true,
+    Triggerbot    = false,    -- auto-fire when crosshair is on target
+    TriggerFOV    = 20,       -- px from crosshair to fire
+    SniperAssist  = true,     -- auto-tune aim when a sniper is equipped
 
     Backstab      = false,
     BackstabKey   = "C",
@@ -172,6 +175,7 @@ local function getWeaponName()
 end
 
 local KNIFE_WORDS = {"knife","blade","dagger","karambit","kunai","cleaver","melee"}
+local SNIPER_WORDS = {"sniper","bolt","dmr","marksman","longshot","railgun","hunting"}
 local function weaponIsKnife(w)
     w = (w or ""):lower()
     for _,k in ipairs(KNIFE_WORDS) do if w:find(k,1,true) then return true end end
@@ -179,6 +183,11 @@ local function weaponIsKnife(w)
 end
 local function isKnifeWeapon()
     return weaponIsKnife(getWeaponName())
+end
+local function isSniperWeapon()
+    local w = (getWeaponName() or ""):lower()
+    for _,k in ipairs(SNIPER_WORDS) do if w:find(k,1,true) then return true end end
+    return false
 end
 
 --================================================================--
@@ -279,6 +288,8 @@ local function getAimPoint(t)
     if isProjectileWeapon() then
         local dist = (pos - Camera.CFrame.Position).Magnitude
         lead = lead + math.min(dist / 3000, 0.35) -- rough TOF for slow projectiles
+    elseif FB.Config.SniperAssist and isSniperWeapon() then
+        lead = lead + 0.025 -- extra latency compensation on sniper
     end
     pos = pos + vel * lead
     -- slight up-lean for headshot stability
@@ -304,6 +315,7 @@ end
 
 local aimLock = nil        -- sticky: player table we are currently tracking
 local aimScreenSm = nil    -- EMA-smoothed screen position of the aim point
+local triggerBusy = false
 
 local function doAimbot(dt)
     dt = math.min(dt or 0.016, 0.1)
@@ -351,7 +363,11 @@ local function doAimbot(dt)
 
     -- EMA-smooth the screen point: tau grows with AimSmooth so 0=snappy,
     -- 0.9=heavy glide. dt-normalized so it feels the same at any FPS.
-    local tau = 0.015 + FB.Config.AimSmooth * 0.30
+    -- Snipers get tighter smoothing + extra latency lead automatically.
+    local smooth = FB.Config.AimSmooth
+    local sniper = FB.Config.SniperAssist and isSniperWeapon()
+    if sniper then smooth = smooth * 0.45 end
+    local tau = 0.015 + smooth * 0.30
     local a = 1 - math.exp(-dt / tau)
     aimScreenSm = aimScreenSm and aimScreenSm:Lerp(best.sp, a) or best.sp
 
@@ -370,6 +386,16 @@ local function doAimbot(dt)
     local my = dy * scale
     if math.abs(mx) > 0.3 or math.abs(my) > 0.3 then
         if mousemoverel then mousemoverel(mx, my) end
+    end
+
+    -- TRIGGERBOT: fire when the (smoothed) crosshair is on target
+    if FB.Config.Triggerbot and mouse1press and dist < FB.Config.TriggerFOV and not triggerBusy then
+        triggerBusy = true
+        task.spawn(function()
+            pcall(function() mouse1press() task.wait(0.09) mouse1release() end)
+            task.wait(0.18)
+            triggerBusy = false
+        end)
     end
 end
 
@@ -827,6 +853,8 @@ local function setupLinoria()
     T(c1, "Sticky Target", "AimSticky")
     T(c1, "Wallcheck", "AimWallcheck")
     T(c1, "Humanize", "AimHumanize")
+    T(c1, "Triggerbot", "Triggerbot")
+    T(c1, "Sniper Assist", "SniperAssist")
     T(c1, "Knife Aim Assist", "KnifeAimAssist")
     T(c1, "Hitbox Expand", "HitboxExpand")
 
@@ -852,6 +880,7 @@ local function setupLinoria()
     S(s1, "Aim FOV", 50, 500, 0, "AimFOV")
     S(s1, "Aim Smooth", 0, 0.9, 2, "AimSmooth")
     S(s1, "Aim Predict", 0, 0.3, 2, "AimPredict")
+    S(s1, "Trigger FOV", 5, 80, 0, "TriggerFOV")
 
     local s2 = GB(config, "Knife & Misc")
     S(s2, "Backstab Reach", 4, 30, 0, "BackstabReach")
