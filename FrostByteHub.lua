@@ -200,9 +200,12 @@ end
 
 local function isAds()
     if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return true end
-    if typeof(getgenv) == "function" and getgenv().isScoping == true then return true end
     local fov = Camera.FieldOfView or 70
     return fov < 65
+end
+
+local function isSniperMode()
+    return isSniperWeapon() or isAds()
 end
 
 --================================================================--
@@ -303,7 +306,7 @@ local function getAimPoint(t)
     if isProjectileWeapon() then
         local dist = (pos - Camera.CFrame.Position).Magnitude
         lead = lead + math.min(dist / 3000, 0.35) -- rough TOF for slow projectiles
-    elseif FB.Config.SniperAssist and (isSniperWeapon() or isAds()) then
+    elseif FB.Config.SniperAssist and isSniperMode() then
         lead = lead + 0.025 -- extra latency compensation on sniper
     end
     pos = pos + vel * lead
@@ -386,10 +389,9 @@ local function doAimbot(dt)
     aimLock = aimTargetKey
 
     -- EMA-smooth target position (less jitter)
-    local smooth = FB.Config.AimSmooth
-    local sniper = FB.Config.SniperAssist and (isSniperWeapon() or isAds())
-    if sniper then smooth = smooth * 0.45 end
-    local posTau = 0.02 + smooth * 0.08
+    local sniper = FB.Config.SniperAssist and isSniperMode()
+    if sniper then smooth = math.min(smooth, 0.35) end
+    local posTau = sniper and 0.015 or (0.02 + smooth * 0.08)
     local posAlpha = 1 - math.exp(-dt / posTau)
     aimScreenSm = aimScreenSm and aimScreenSm:Lerp(best.sp, posAlpha) or best.sp
 
@@ -404,12 +406,12 @@ local function doAimbot(dt)
         return
     end
 
-    local omega = 8 + (1 - smooth) * 22
-    if sniper then omega = omega * 1.6 end
+    local omega = 14 + (1 - smooth) * 30
+    if sniper then omega = omega * 2.0 end
     local vx = aimMotionSm and aimMotionSm.X or 0
     local vy = aimMotionSm and aimMotionSm.Y or 0
     local velDecay = math.exp(-dt * omega * 0.5)
-    local desiredSpeed = math.min(dist * omega, 500)
+    local desiredSpeed = math.min(dist * omega, sniper and 1600 or 600)
     local desiredVx = (dx / dist) * desiredSpeed
     local desiredVy = (dy / dist) * desiredSpeed
     
@@ -424,7 +426,7 @@ local function doAimbot(dt)
     local mx = vx * dt * actScale
     local my = vy * dt * actScale
     local stepLen = math.sqrt(mx*mx + my*my)
-    local maxStep = math.floor(3 + (1 - smooth) * 4)
+    local maxStep = math.floor((sniper and 5 or 3) + (1 - smooth) * (sniper and 9 or 4))
     if stepLen > maxStep then
         mx = mx * (maxStep / stepLen)
         my = my * (maxStep / stepLen)
