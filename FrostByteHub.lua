@@ -17,7 +17,7 @@
 --   H          = auto knife (M1 in melee range)
 --   J          = knife-user ESP tags
 --   K          = knife proximity alert
---   INSERT     = unload
+--   END        = unload
 --
 -- Everything is OFF by default. Enable what you want, then SAVE.
 --================================================================--
@@ -41,6 +41,11 @@ local Camera = Workspace.CurrentCamera
 --================================================================--
 local function safe(fn, ...) local ok, r = pcall(fn, ...); return ok and r or nil end
 local function v3(x,y,z) return Vector3.new(x,y,z) end
+
+local function keycode(name, fallback)
+    local ok, kc = pcall(function() return Enum.KeyCode[name] end)
+    return (ok and kc) or fallback
+end
 
 local function getRoot(char)
     return char and char:FindFirstChild("HumanoidRootPart")
@@ -105,7 +110,7 @@ FB.Config = FB.Config or {
     WalkSpeedVal  = 24,
     Fullbright    = false,
 
-    UnloadKey     = "INSERT",
+    UnloadKey     = "End",
 }
 
 local CONFIG_PATH = "FrostByteHub.json"
@@ -125,6 +130,10 @@ local function loadConfig()
     end)
 end
 loadConfig()
+
+local aimKeyCode    = keycode(FB.Config.AimKey, Enum.KeyCode.E)
+local stabKeyCode   = keycode(FB.Config.BackstabKey, Enum.KeyCode.C)
+local unloadKeyCode = keycode(FB.Config.UnloadKey, Enum.KeyCode.End)
 
 --================================================================--
 -- WEAPON DETECTION (Rivals viewmodels)
@@ -282,7 +291,7 @@ end
 
 local function doAimbot()
     if not FB.Config.Aimbot then aimTarget = nil return end
-    local keyDown = UIS:IsKeyDown(Enum.KeyCode[FB.Config.AimKey] or Enum.KeyCode.E)
+    local keyDown = UIS:IsKeyDown(aimKeyCode)
     if not keyDown and not (FB.Config.KnifeAimAssist and isKnifeWeapon()) then
         aimTarget = nil return
     end
@@ -375,7 +384,7 @@ local function doBackstab()
     if not best then return end
 
     -- AUTO KNIFE: plain M1 swings whenever an enemy is in melee range
-    local stabKeyDown = UIS:IsKeyDown(Enum.KeyCode[FB.Config.BackstabKey] or Enum.KeyCode.C)
+    local stabKeyDown = UIS:IsKeyDown(stabKeyCode)
     if FB.Config.AutoKnife and not (FB.Config.Backstab and stabKeyDown) then
         if bestD < 5.5 and tick() - lastLightSwing > 0.62 and mouse1press then
             stabBusy = true
@@ -679,8 +688,8 @@ end
 -- KEYBINDS
 --================================================================--
 local keyMap = {
-    [Enum.KeyCode[FB.Config.AimKey] or Enum.KeyCode.E] = function() FB.Config.Aimbot = not FB.Config.Aimbot end,
-    [Enum.KeyCode[FB.Config.BackstabKey] or Enum.KeyCode.C] = function() FB.Config.Backstab = not FB.Config.Backstab end,
+    [aimKeyCode] = function() FB.Config.Aimbot = not FB.Config.Aimbot end,
+    [stabKeyCode] = function() FB.Config.Backstab = not FB.Config.Backstab end,
     [Enum.KeyCode.X] = function() FB.Config.HitboxExpand = not FB.Config.HitboxExpand end,
     [Enum.KeyCode.B] = function() FB.Config.ESP = not FB.Config.ESP end,
     [Enum.KeyCode.G] = function() FB.Config.SkeletonESP = not FB.Config.SkeletonESP end,
@@ -695,7 +704,7 @@ local keyMap = {
 
 local function onKey(input, gp)
     if gp then return end
-    if input.KeyCode == (Enum.KeyCode[FB.Config.UnloadKey] or Enum.KeyCode.Insert) then
+    if input.KeyCode == unloadKeyCode then
         FB.Unload = true
         return
     end
@@ -703,6 +712,246 @@ local function onKey(input, gp)
     if fn then fn() saveConfig() end
 end
 UIS.InputBegan:Connect(onKey)
+
+--================================================================--
+-- UI (roblox GUI - works on any executor with gethui/CoreGui)
+--================================================================--
+local ACCENT = Color3.fromRGB(110, 198, 255)
+local BG     = Color3.fromRGB(11, 16, 24)
+local ROWBG  = Color3.fromRGB(18, 26, 35)
+local TXT    = Color3.fromRGB(170, 192, 205)
+
+local uiRows = {}
+
+local function buildUI()
+    local parent = nil
+    pcall(function() parent = gethui and gethui() or game:GetService("CoreGui") end)
+    if not parent then parent = LP:WaitForChild("PlayerGui") end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "FrostByteHubUI"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    pcall(function() gui.Parent = parent end)
+    if not gui.Parent then return end
+
+    local main = Instance.new("Frame")
+    main.Size = UDim2.new(0, 300, 0, 480)
+    main.Position = UDim2.new(0.5, -150, 0.5, -240)
+    main.BackgroundColor3 = BG
+    main.BorderSizePixel = 0
+    main.Parent = gui
+    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 34)
+    title.BackgroundColor3 = ROWBG
+    title.Text = "  FROSTBYTE HUB  //  RIVALS"
+    title.TextColor3 = ACCENT
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = main
+    Instance.new("UICorner", title).CornerRadius = UDim.new(0, 6)
+
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(0, 30, 0, 30)
+    close.Position = UDim2.new(1, -32, 0, 2)
+    close.BackgroundTransparency = 1
+    close.Text = "X"
+    close.TextColor3 = TXT
+    close.Font = Enum.Font.GothamBold
+    close.TextSize = 14
+    close.Parent = main
+    close.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -12, 1, -44)
+    scroll.Position = UDim2.new(0, 6, 0, 40)
+    scroll.BackgroundTransparency = 1
+    scroll.ScrollBarThickness = 4
+    scroll.ScrollBarImageColor3 = ACCENT
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.Parent = main
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = scroll
+
+    local function section(name)
+        local l = Instance.new("TextLabel")
+        l.Size = UDim2.new(1, 0, 0, 20)
+        l.BackgroundTransparency = 1
+        l.Text = "  " .. name
+        l.TextColor3 = ACCENT
+        l.Font = Enum.Font.GothamBold
+        l.TextSize = 11
+        l.TextXAlignment = Enum.TextXAlignment.Left
+        l.Parent = scroll
+    end
+
+    local function refresh()
+        for _, r in ipairs(uiRows) do
+            if r.state then r.state.Text = r.get() and "ON" or "OFF"
+                r.state.TextColor3 = r.get() and Color3.fromRGB(120,255,140) or TXT end
+        end
+    end
+
+    local function addToggle(label, getset)
+        local row = Instance.new("TextButton")
+        row.Size = UDim2.new(1, 0, 0, 26)
+        row.BackgroundColor3 = ROWBG
+        row.Text = ""
+        row.AutoButtonColor = false
+        row.Parent = scroll
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
+
+        local name = Instance.new("TextLabel")
+        name.Size = UDim2.new(1, -60, 1, 0)
+        name.Position = UDim2.new(0, 10, 0, 0)
+        name.BackgroundTransparency = 1
+        name.Text = label
+        name.TextColor3 = TXT
+        name.Font = Enum.Font.Gotham
+        name.TextSize = 12
+        name.TextXAlignment = Enum.TextXAlignment.Left
+        name.Parent = row
+
+        local state = Instance.new("TextLabel")
+        state.Size = UDim2.new(0, 46, 1, 0)
+        state.Position = UDim2.new(1, -52, 0, 0)
+        state.BackgroundTransparency = 1
+        state.Font = Enum.Font.GothamBold
+        state.TextSize = 11
+        state.TextXAlignment = Enum.TextXAlignment.Right
+        state.Parent = row
+
+        local r = { get = getset, state = state }
+        table.insert(uiRows, r)
+        row.MouseButton1Click:Connect(function()
+            getset(); saveConfig(); refresh()
+        end)
+        refresh()
+    end
+
+    local function addSlider(label, minv, maxv, getset, fmt)
+        local wrap = Instance.new("Frame")
+        wrap.Size = UDim2.new(1, 0, 0, 30)
+        wrap.BackgroundTransparency = 1
+        wrap.Parent = scroll
+
+        local name = Instance.new("TextLabel")
+        name.Size = UDim2.new(1, -70, 0, 14)
+        name.Position = UDim2.new(0, 10, 0, 2)
+        name.BackgroundTransparency = 1
+        name.Text = label
+        name.TextColor3 = TXT
+        name.Font = Enum.Font.Gotham
+        name.TextSize = 11
+        name.TextXAlignment = Enum.TextXAlignment.Left
+        name.Parent = wrap
+
+        local val = Instance.new("TextLabel")
+        val.Size = UDim2.new(0, 60, 0, 14)
+        val.Position = UDim2.new(1, -66, 0, 2)
+        val.BackgroundTransparency = 1
+        val.TextColor3 = ACCENT
+        val.Font = Enum.Font.GothamBold
+        val.TextSize = 11
+        val.TextXAlignment = Enum.TextXAlignment.Right
+        val.Parent = wrap
+
+        local bar = Instance.new("TextButton")
+        bar.Size = UDim2.new(1, -20, 0, 6)
+        bar.Position = UDim2.new(0, 10, 0, 20)
+        bar.BackgroundColor3 = ROWBG
+        bar.Text = ""
+        bar.AutoButtonColor = false
+        bar.Parent = wrap
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 3)
+
+        local fill = Instance.new("Frame")
+        fill.Size = UDim2.new(0, 0, 1, 0)
+        fill.BackgroundColor3 = ACCENT
+        fill.BorderSizePixel = 0
+        fill.Parent = bar
+        Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 3)
+
+        local function updateFromX(x)
+            local rel = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+            local v = minv + (maxv - minv) * rel
+            getset(v)
+            fill.Size = UDim2.new(rel, 0, 1, 0)
+            val.Text = fmt and fmt(v) or tostring(math.floor(v))
+            saveConfig()
+        end
+        local dragging = false
+        bar.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; updateFromX(i.Position.X) end end)
+        bar.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+        UIS.InputChanged:Connect(function(i)
+            if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then updateFromX(i.Position.X) end
+        end)
+        -- init display
+        local cur = getset()
+        fill.Size = UDim2.new(math.clamp((cur - minv) / (maxv - minv), 0, 1), 0, 1, 0)
+        val.Text = fmt and fmt(cur) or tostring(math.floor(cur))
+    end
+
+    -- toggle getters/setters
+    local function tog(field)
+        return function() FB.Config[field] = not FB.Config[field] end,
+               function() return FB.Config[field] end
+    end
+
+    section("COMBAT")
+    local T = {
+        {"Aimbot", "Aimbot"}, {"Knife Aim Assist", "KnifeAimAssist"},
+        {"Backstab", "Backstab"}, {"Auto Knife (M1)", "AutoKnife"},
+        {"Auto Heavy (M2)", "BackstabAuto"}, {"Smooth Glide", "BackstabSmooth"},
+        {"Orbit Mode", "BackstabOrbit"}, {"Blink Return", "BackstabBlink"},
+        {"Hitbox Expand", "HitboxExpand"}, {"Spinbot", "Spinbot"},
+    }
+    for _, t in ipairs(T) do
+        local setter, getter = tog(t[2])
+        addToggle(t[1], setter)
+        -- store getter for refresh
+        uiRows[#uiRows].get = getter
+    end
+
+    section("VISUALS")
+    T = {
+        {"ESP", "ESP"}, {"Skeleton", "SkeletonESP"},
+        {"Knife Tags", "KnifeESP"}, {"Knife Alert", "KnifeAlert"},
+        {"Fullbright", "Fullbright"},
+    }
+    for _, t in ipairs(T) do
+        local setter, getter = tog(t[2])
+        addToggle(t[1], setter)
+        uiRows[#uiRows].get = getter
+    end
+
+    section("MISC")
+    T = {
+        {"Fly", "Fly"}, {"Walkspeed", "WalkSpeed"},
+    }
+    for _, t in ipairs(T) do
+        local setter, getter = tog(t[2])
+        addToggle(t[1], setter)
+        uiRows[#uiRows].get = getter
+    end
+
+    section("SLIDERS")
+    addSlider("Aim FOV", 50, 500, function(v) if v then FB.Config.AimFOV = v; return FB.Config.AimFOV end return FB.Config.AimFOV end)
+    addSlider("Aim Smooth", 0, 0.9, function(v) if v then FB.Config.AimSmooth = v; return FB.Config.AimSmooth end return FB.Config.AimSmooth end, function(v) return string.format("%.2f", v) end)
+    addSlider("Aim Predict", 0, 0.3, function(v) if v then FB.Config.AimPredict = v; return FB.Config.AimPredict end return FB.Config.AimPredict end, function(v) return string.format("%.2f", v) end)
+    addSlider("Backstab Reach", 4, 30, function(v) if v then FB.Config.BackstabReach = v; return FB.Config.BackstabReach end return FB.Config.BackstabReach end)
+    addSlider("Hitbox Scale", 1, 4, function(v) if v then FB.Config.HitboxScale = v; return FB.Config.HitboxScale end return FB.Config.HitboxScale end, function(v) return string.format("%.1f", v) end)
+    addSlider("Fly Speed", 10, 200, function(v) if v then FB.Config.FlySpeed = v; return FB.Config.FlySpeed end return FB.Config.FlySpeed end)
+    addSlider("Walk Speed", 16, 100, function(v) if v then FB.Config.WalkSpeedVal = v; return FB.Config.WalkSpeedVal end return FB.Config.WalkSpeedVal end)
+end
+
+pcall(buildUI)
 
 --================================================================--
 -- MAIN LOOP
@@ -745,4 +994,4 @@ conn = RunService.Heartbeat:Connect(function()
     pcall(doKnifeAlert)
 end)
 
-print("[FrostByte] Hub loaded. Keys: E=aim C=backstab X=hitbox B=ESP G=skeleton V=spin N=fly M=bright Z=speed INSERT=unload")
+print("[FrostByte] Hub loaded. Keys: E=aim C=backstab X=hitbox B=ESP G=skeleton V=spin N=fly M=bright Z=speed END=unload")
