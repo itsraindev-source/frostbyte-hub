@@ -369,9 +369,12 @@ local stabReturnPos = nil   -- blink-back: where to return after the stab
 local lastLightSwing = 0
 local stabBusy = false
 
+local function finiteV(v)
+    return v.X == v.X and v.Y == v.Y and v.Z == v.Z
+end
+
 local function doBackstab(dt)
-    dt = dt or 0.016
-    if stabBusy then return end
+    dt = math.min(dt or 0.016, 0.1)
     local myRoot = getRoot(LP.Character)
     if not myRoot then return end
 
@@ -401,11 +404,13 @@ local function doBackstab(dt)
     -- AUTO KNIFE: plain M1 swings whenever an enemy is in melee range
     local stabKeyDown = UIS:IsKeyDown(stabKeyCode)
     if FB.Config.AutoKnife and not (FB.Config.Backstab and stabKeyDown) then
-        if bestD < 5.5 and tick() - lastLightSwing > 0.62 and mouse1press then
-            stabBusy = true
+        if bestD < 5.5 and tick() - lastLightSwing > 0.62 and mouse1press and not stabBusy then
             lastLightSwing = tick()
-            mouse1press(); task.wait(0.1); mouse1release()
-            stabBusy = false
+            stabBusy = true
+            task.spawn(function()
+                pcall(function() mouse1press() task.wait(0.1) mouse1release() end)
+                stabBusy = false
+            end)
         end
         return
     end
@@ -417,11 +422,13 @@ local function doBackstab(dt)
     -- stand behind them: opposite their LookVector, same facing direction.
     -- lead moving targets (real scripts use ~0.12s * 0.6 velocity prediction)
     local look = best.root.CFrame.LookVector
+    if not finiteV(look) or look.Magnitude < 0.1 then return end
     local hv = best.vel or v3(0,0,0)
     local pred = Vector3.new(hv.X, 0, hv.Z) * 0.072
     local targetPos = best.pos + pred
     local behindPos = targetPos - look * 1.5
     behindPos = Vector3.new(behindPos.X, best.pos.Y, behindPos.Z)
+    if not finiteV(behindPos) then return end
 
     -- LEGIT MODE: glide toward the spot at human speed, facing the enemy
     -- like a normal player pushing in. Only settle + attack once arrived.
@@ -438,9 +445,14 @@ local function doBackstab(dt)
     if dist > 0.3 then
         local step = math.min(dist, (FB.Config.BackstabSpeed or 45) * dt)
         local np = cur + (behindPos - cur).Unit * step
+        if not finiteV(np) then return end
         -- face the enemy horizontally - identical to victim-facing once arrived
         local faceTarget = Vector3.new(best.pos.X, np.Y, best.pos.Z)
-        myRoot.CFrame = CFrame.lookAt(np, faceTarget)
+        if (faceTarget - np).Magnitude > 0.05 then
+            myRoot.CFrame = CFrame.lookAt(np, faceTarget)
+        else
+            myRoot.CFrame = CFrame.new(np) * (myRoot.CFrame - myRoot.CFrame.Position)
+        end
         myRoot.AssemblyLinearVelocity = v3(0,0,0)
         return
     end
@@ -453,22 +465,24 @@ local function doBackstab(dt)
     local toUs = myRoot.Position - best.pos
     if toUs.Magnitude < 0.1 or toUs.Unit:Dot(look) > -0.35 then return end
 
-    -- auto attack: heavy (M2) is the backstab, 150 dmg instakill
-    if FB.Config.BackstabAuto and bestD < 7.5 then
+    -- auto attack: heavy (M2) is the backstab, 150 dmg instakill.
+    -- spawned so waits never block the heartbeat thread and stabBusy
+    -- always resets even if a press function throws
+    if FB.Config.BackstabAuto and bestD < 8 and not stabBusy then
         stabBusy = true
         local origin = FB.Config.BackstabBlink and prePos or nil
-        if mouse2press then
-            mouse2press()
-            task.wait(0.12)
-            mouse2release()
-        elseif mouse1press then
-            mouse1press()
-            task.wait(0.12)
-            mouse1release()
-        end
-        if origin then stabReturnPos = origin end
-        task.wait(1.25) -- heavy cooldown
-        stabBusy = false
+        task.spawn(function()
+            pcall(function()
+                if mouse2press then
+                    mouse2press(); task.wait(0.12); mouse2release()
+                elseif mouse1press then
+                    mouse1press(); task.wait(0.12); mouse1release()
+                end
+            end)
+            if origin then stabReturnPos = origin end
+            task.wait(1.25) -- heavy cooldown
+            stabBusy = false
+        end)
     end
 end
 
