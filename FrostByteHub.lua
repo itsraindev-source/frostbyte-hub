@@ -142,7 +142,13 @@ local unloadKeyCode = keycode(FB.Config.UnloadKey, Enum.KeyCode.End)
 -- WEAPON DETECTION (Rivals viewmodels)
 --   Workspace.ViewModels.FirstPerson children: "Player - Weapon - Skin"
 --================================================================--
+local _cachedWeaponName = ""
+local _weaponNameAt = 0
+
 local function getWeaponName()
+    if tick() - _weaponNameAt < 0.25 then return _cachedWeaponName end
+    _weaponNameAt = tick()
+
     -- Method A (real scripts): FighterController.LocalFighter.EquippedItem
     local ok, name = pcall(function()
         local ps = LP:FindFirstChild("PlayerScripts")
@@ -155,7 +161,7 @@ local function getWeaponName()
         end
         return ""
     end)
-    if ok and name and name ~= "" then return name end
+    if ok and name and name ~= "" then _cachedWeaponName = name return name end
     -- Method B: viewmodel path fallback
     local ok2, name2 = pcall(function()
         local vm = Workspace:FindFirstChild("ViewModels")
@@ -172,7 +178,8 @@ local function getWeaponName()
         end
         return ""
     end)
-    return ok2 and name2 or ""
+    _cachedWeaponName = (ok2 and name2) or ""
+    return _cachedWeaponName
 end
 
 local KNIFE_WORDS = {"knife","blade","dagger","karambit","kunai","cleaver","melee"}
